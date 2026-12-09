@@ -5,6 +5,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <type_traits>
 
 struct EndOfInput {};
 
@@ -36,6 +37,7 @@ public:
         while (true) {
             std::string value = line(prompt);
             if (value.find_first_not_of(" \t\r") != std::string::npos &&
+                value.find('\r') == std::string::npos &&
                 value.find('\0') == std::string::npos) return value;
             invalid();
         }
@@ -45,6 +47,13 @@ public:
     T number(const std::string& prompt, T minimum, T maximum) {
         while (true) {
             std::istringstream input(line(prompt));
+            input >> std::ws;
+            if constexpr (std::is_unsigned_v<T>) {
+                if (input.peek() == '-') {
+                    invalid();
+                    continue;
+                }
+            }
             T value{};
             if (input >> value && (input >> std::ws).eof() &&
                 value >= minimum && value <= maximum) return value;

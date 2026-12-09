@@ -1,29 +1,28 @@
 {
+    "version": "2.0.0",
     "tasks": [
         {
-            "type": "cppbuild",
-            "label": "C/C++: clang++ сборка активного файла",
+            "type": "process",
+            "label": "Собрать лабораторную №2",
             "command": "/usr/bin/clang++",
             "args": [
-                "-fcolor-diagnostics",
-                "-fansi-escape-codes",
-                "-g",
-                "${file}",
+                "-std=c++17",
+                "-Wall",
+                "-Wextra",
+                "-Wpedantic",
+                "Tkachuk_laboratory.cpp",
+                "Pipeline.cpp",
                 "-o",
-                "${fileDirname}/${fileBasenameNoExtension}"
+                "pipeline-lab2.out"
             ],
             "options": {
-                "cwd": "${fileDirname}"
+                "cwd": "${workspaceFolder}"
             },
-            "problemMatcher": [
-                "$gcc"
-            ],
+            "problemMatcher": "$gcc",
             "group": {
                 "kind": "build",
                 "isDefault": true
-            },
-            "detail": "Задача создана отладчиком."
+            }
         }
-    ],
-    "version": "2.0.0"
+    ]
 }

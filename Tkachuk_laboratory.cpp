@@ -1,385 +1,223 @@
+#include "Pipeline.h"
 
-#include <iostream>
-#include <fstream>
-#include <string>
+#include <algorithm>
+#include <filesystem>
 #include <limits>
+#include <set>
+#include <vector>
 
 using namespace std;
 
-void skipLine() {
-    cin.clear();
-    cin.ignore(numeric_limits<streamsize>::max(), '\n');
-}
-
-struct Pipe {
-    string Name = "";
-    double length = 0;
-    int diametr = 0;
-    bool isRepair = false;
-};
-
-void inputPipe(Pipe& pipe) {
-    cout << "\nНазвание: ";
-    getline(cin >> ws, pipe.Name);
-
-    cout << "Длина (км): ";
-    while (!(cin >> pipe.length) || pipe.length <= 0 || cin.peek() != '\n') {
-        cout << "Длина должна быть положительна. Повторите: ";
-        skipLine();
+template <typename Object, typename Predicate>
+vector<Id> showMatches(const map<Id, Object>& objects, Predicate matches) {
+    vector<Id> ids;
+    for (const auto& [id, object] : objects) {
+        if (matches(object)) {
+            object.print(id);
+            ids.push_back(id);
+        }
     }
+    if (ids.empty()) cout << "Объекты не найдены.\n";
+    return ids;
+}
 
-    cout << "Диаметр (мм): ";
-    while (!(cin >> pipe.diametr) || pipe.diametr <= 0 || cin.peek() != '\n') {
-        cout << "Диаметр должен быть положительным. Повторите: ";
-        skipLine();
+vector<Id> findPipes(Console& console, const Pipeline& pipeline) {
+    int filter = console.number("Трубы: 0 — все, 1 — название, 2 — ремонт: ", 0, 2);
+    if (filter == 1) {
+        string query = console.name("Часть названия (с учётом регистра): ");
+        return showMatches(pipeline.pipes, [&](const Pipe& pipe) {
+            return pipe.name.find(query) != string::npos;
+        });
     }
-
-    pipe.isRepair = false;
-}
-
-void displayPipe(const Pipe& pipe) {
-    cout << "--- Труба ---\n";
-    cout << "Название: " << pipe.Name << "\n";
-    cout << "Длина: " << pipe.length << " км\n";
-    cout << "Диаметр: " << pipe.diametr << " мм\n";
-    cout << "Статус: " << (pipe.isRepair ? "в ремонте" : "в работе") << "\n";
-}
-
-void setPipeRepair(Pipe& pipe) {
-    pipe.isRepair = true;
-    cout << "Труба переведена в ремонт.\n";
-}
-
-void setPipeWorking(Pipe& pipe) {
-    pipe.isRepair = false;
-    cout << "Труба введена в работу.\n";
-}
-
-void togglePipeRepair(Pipe& pipe) {
-    pipe.isRepair = !pipe.isRepair;
-    cout << "Новый статус: " << (pipe.isRepair ? "в ремонте" : "в работе") << "\n";
-}
-struct KC {
-    string Name = "";
-    int amountFactories = 0;
-    int workingFactories = 0;
-    int levelFactory = 0;
-};
-
-void inputKC(KC& kc) {
-    cout << "\nНазвание КС: ";
-    getline(cin >> ws, kc.Name);
-
-    cout << "Кол-во цехов: ";
-    while (!(cin >> kc.amountFactories) || kc.amountFactories <= 0 || cin.peek() != '\n') {
-        cout << "Кол-во должно быть положительным. Повторите: ";
-        skipLine();
+    if (filter == 2) {
+        bool inRepair = console.number("В ремонте (1 — да, 0 — нет): ", 0, 1) == 1;
+        return showMatches(pipeline.pipes, [&](const Pipe& pipe) {
+            return pipe.inRepair == inRepair;
+        });
     }
+    return showMatches(pipeline.pipes, [](const Pipe&) { return true; });
+}
 
-    cout << "Кол-во цехов в работе (0.." << kc.amountFactories << "): ";
-    while (!(cin >> kc.workingFactories) ||
-           kc.workingFactories < 0 ||
-           kc.workingFactories > kc.amountFactories ||
-           cin.peek() != '\n') {
-        cout << "Значение должно быть от 0 до " << kc.amountFactories << ". Повторите: ";
-        skipLine();
-    }
-
-    cout << "Класс станции: ";
-    while (!(cin >> kc.levelFactory) || kc.levelFactory <= 0 || cin.peek() != '\n') {
-        cout << "Класс станции должен быть положительным. Повторите: ";
-        skipLine();
+void findStations(Console& console, const Pipeline& pipeline) {
+    int filter = console.number("КС: 1 — название, 2 — процент незадействованных цехов: ", 1, 2);
+    if (filter == 1) {
+        string query = console.name("Часть названия (с учётом регистра): ");
+        showMatches(pipeline.stations, [&](const Station& station) {
+            return station.name.find(query) != string::npos;
+        });
+    } else {
+        double minimum = console.number("Процент от: ", 0.0, 100.0);
+        double maximum = console.number("Процент до: ", minimum, 100.0);
+        showMatches(pipeline.stations, [&](const Station& station) {
+            double percent = station.idlePercent();
+            return percent >= minimum && percent <= maximum;
+        });
     }
 }
-void displayKC(const KC& kc) {
-    cout << "--- КС ---\n";
-    cout << "Название: " << kc.Name << "\n";
-    cout << "Всего цехов: " << kc.amountFactories << "\n";
-    cout << "Цехов в работе: " << kc.workingFactories
-         << " / " << kc.amountFactories << "\n";
-    cout << "Класс станции: " << kc.levelFactory << "\n";
-}
-bool startShop(KC& kc) {
-    if (kc.workingFactories >= kc.amountFactories) return false;
-    ++kc.workingFactories;
-    return true;
-}
-bool stopShop(KC& kc) {
-    if (kc.workingFactories <= 0) return false;
-    --kc.workingFactories;
-    return true;
-}
-struct AppState {
-    Pipe pipe;
-    KC kc;
-    bool pipeExists = false;
-    bool kcExists = false;
-};
 
-void savePipe(ofstream& out, const Pipe& pipe) {
-    out << "PIPE\n" << pipe.Name << '\n'
-        << pipe.length << '\n' << pipe.diametr << '\n'
-        << pipe.isRepair << '\n';
-}
-void saveKC(ofstream& out, const KC& kc) {
-    out << "KC\n" << kc.Name << '\n'
-        << kc.amountFactories << '\n'
-        << kc.workingFactories << '\n'
-        << kc.levelFactory << '\n';
-}
-bool saveAll(const AppState& state, const string& filename) {
-    if (!state.pipeExists && !state.kcExists) {
-        cout << "Нечего сохранять.\n";
-        return false;
+void editPipes(Console& console, Pipeline& pipeline, const vector<Id>& ids, bool batch = true) {
+    if (ids.empty()) {
+        console.log("Пакетная операция: нет подходящих труб");
+        return;
     }
-    ofstream out(filename);
-    if (!out) {
-        cout << "Ошибка открытия файла для записи.\n";
-        return false;
-    }
-    if (state.pipeExists) savePipe(out, state.pipe);
-    if (state.kcExists) saveKC(out, state.kc);
-
-    if (!out) {
-        cout << "Ошибка записи в файл.\n";
-        return false;
-    }
-
-    cout << "Данные сохранены в " << filename << "\n";
-    return true;
-}
-bool loadPipe(ifstream& in, Pipe& pipe) {
-    Pipe temp;
-    int repair;
-
-    in >> ws;
-    getline(in, temp.Name);
-
-    if (!(in >> temp.length >> temp.diametr >> repair)) return false;
-
-    if (temp.Name.empty() || temp.length <= 0 ||
-        temp.diametr <= 0 || (repair != 0 && repair != 1)) {
-        cout << "Некорректные данные трубы.\n";
-        return false;
-    }
-
-    temp.isRepair = repair;
-    pipe = temp;
-    return true;
-}
-
-bool loadKC(ifstream& in, KC& kc) {
-    KC temp;
-
-    in >> ws;
-    getline(in, temp.Name);
-
-    if (!(in >> temp.amountFactories >> temp.workingFactories
-             >> temp.levelFactory)) return false;
-
-    if (temp.Name.empty() || temp.amountFactories <= 0 ||
-        temp.levelFactory <= 0 || temp.workingFactories < 0 ||
-        temp.workingFactories > temp.amountFactories) {
-        cout << "Некорректные данные КС.\n";
-        return false;
-    }
-
-    kc = temp;
-    return true;
-}
-bool loadAll(AppState& state, const string& filename) {
-    ifstream in(filename);
-    if (!in) {
-        cout << "Файл не найден.\n";
-        return false;
-    }
-
-    Pipe tempPipe;
-    KC tempKC;
-    bool pipeLoaded = false;
-    bool kcLoaded = false;
-    string tag;
-
-    while (in >> tag) {
-        if (tag == "PIPE") {
-            if (pipeLoaded || !loadPipe(in, tempPipe)) {
-                cout << "Ошибка загрузки трубы.\n";
-                return false;
+    int selection = batch ? console.number("0 — отмена, 1 — все найденные, 2 — выбрать ID: ", 0, 2) : 1;
+    if (selection == 0) return;
+    vector<Id> selected = ids;
+    if (selection == 2) {
+        selected.clear();
+        while (true) {
+            istringstream input(console.line("Введите ID через пробел (пустая строка — отмена): "));
+            if ((input >> ws).eof()) return;
+            set<Id> chosen;
+            while (input.peek() >= '0' && input.peek() <= '9') {
+                Id id;
+                if (!(input >> id) || !binary_search(ids.begin(), ids.end(), id)) break;
+                chosen.insert(id);
+                if (input.eof() || (input >> ws).eof()) {
+                    selected.assign(chosen.begin(), chosen.end());
+                    break;
+                }
             }
-            pipeLoaded = true;
-        }
-        else if (tag == "KC") {
-            if (kcLoaded || !loadKC(in, tempKC)) {
-                cout << "Ошибка загрузки КС.\n";
-                return false;
-            }
-            kcLoaded = true;
-        }
-        else {
-            cout << "Неизвестная запись в файле.\n";
-            return false;
+            if (!selected.empty()) break;
+            console.invalid();
         }
     }
 
-    if (in.bad() || (!pipeLoaded && !kcLoaded)) {
-        cout << "Не удалось загрузить данные.\n";
-        return false;
+    int action = console.number("0 — отмена, 1 — в ремонт, 2 — в работу, 3 — удалить: ", 0, 3);
+    if (action == 0) return;
+    if (action == 3 && console.number("Подтвердить удаление (1 — да, 0 — нет): ", 0, 1) == 0) return;
+
+    for (Id id : selected) {
+        string label = "Труба #" + to_string(id);
+        if (action == 3) {
+            pipeline.pipes.erase(id);
+            console.log(label + " удалена");
+        } else {
+            pipeline.pipes.at(id).inRepair = action == 1;
+            console.log(label + (action == 1 ? " переведена в ремонт" : " введена в работу"));
+        }
     }
-
-    if (pipeLoaded) {
-        state.pipe = tempPipe;
-        state.pipeExists = true;
-    }
-
-    if (kcLoaded) {
-        state.kc = tempKC;
-        state.kcExists = true;
-    }
-
-    cout << "Данные загружены.\n";
-    return true;
+    console.result("Обработано труб: " + to_string(selected.size()));
 }
-void displayMenu() {
-    cout << "\n========== Трубопровод ==========\n";
-    cout << "1. Ввод трубы\n";
-    cout << "2. Ввод КС\n";
-    cout << "3. Просмотр\n";
-    cout << "4. Редактировать трубу\n";
-    cout << "5. Редактировать КС\n";
-    cout << "6. Сохранить всё в файл\n";
-    cout << "7. Загрузить всё из файла\n";
-    cout << "0. Выход\n";
-    cout << "=================================\n";
-    cout << "Выберите действие: ";
-}
-void handleAddPipe(AppState& state) {
-    if (state.pipeExists) {
-        cout << "Труба уже есть. Перезаписать? (y/n): ";
-        char ans;
-        cin >> ans;
-        skipLine();
-        if (ans != 'y' && ans != 'Y') return;
-    }
 
-    inputPipe(state.pipe);
-    state.pipeExists = true;
-    cout << "Труба сохранена в памяти.\n";
-}
-void handleAddKC(AppState& state) {
-    if (state.kcExists) {
-        cout << "КС уже есть. Перезаписать? (y/n): ";
-        char ans;
-        cin >> ans;
-        skipLine();
-        if (ans != 'y' && ans != 'Y') return;
-    }
-
-    inputKC(state.kc);
-    state.kcExists = true;
-    cout << "КС сохранена в памяти.\n";
-}
-void handleView(const AppState& state) {
-    cout << "\n=== Текущее состояние ===\n";
-    if (state.pipeExists) displayPipe(state.pipe);
-    else cout << "Трубы нет.\n";
-
-    if (state.kcExists) displayKC(state.kc);
-    else cout << "КС нет.\n";
-    cout << "=========================\n";
-}
-void handleEditPipe(AppState& state) {
-    if (!state.pipeExists) {
-        cout << "Сначала создайте трубу.\n";
+void editStation(Console& console, Pipeline& pipeline) {
+    if (showMatches(pipeline.stations, [](const Station&) { return true; }).empty()) return;
+    Id id = console.number("ID станции (0 — отмена): ", Id{0}, numeric_limits<Id>::max());
+    if (id == 0) return;
+    auto found = pipeline.stations.find(id);
+    if (found == pipeline.stations.end()) {
+        console.result("КС с таким ID не найдена.");
         return;
     }
-
-    displayPipe(state.pipe);
-    cout << "1. В ремонт\n2. В работу\n3. Переключить\n0. Отмена\n";
-    cout << "Выбор: ";
-
-    int sub;
-    if (!(cin >> sub)) {
-        skipLine();
-        cout << "Некорректный ввод.\n";
+    int action = console.number("0 — отмена, 1 — запустить цех, 2 — остановить цех, 3 — удалить КС: ", 0, 3);
+    if (action == 0) return;
+    string label = "КС #" + to_string(id);
+    if (action == 3) {
+        if (console.number("Подтвердить удаление (1 — да, 0 — нет): ", 0, 1) == 1) {
+            pipeline.stations.erase(found);
+            console.result(label + " удалена.");
+        }
         return;
     }
-    skipLine();
-
-    switch (sub) {
-        case 1: setPipeRepair(state.pipe); break;
-        case 2: setPipeWorking(state.pipe); break;
-        case 3: togglePipeRepair(state.pipe); break;
-        case 0: break;
-        default: cout << "Нет такого пункта.\n"; break;
+    if (found->second.changeWorkingShops(action == 1 ? 1 : -1)) {
+        console.result(label + (action == 1 ? ": цех запущен." : ": цех остановлен."));
+    } else {
+        console.result(label + (action == 1 ? ": все цеха уже работают." : ": нет работающих цехов."));
     }
 }
-void handleEditKC(AppState& state) {
-    if (!state.kcExists) {
-        cout << "Сначала создайте КС.\n";
+
+void transfer(Console& console, Pipeline& pipeline, bool saving) {
+    string filename = console.name(saving ? "Имя файла для сохранения: " : "Имя файла для загрузки: ");
+    error_code error;
+    if (filesystem::equivalent(filename, "lab2-actions.log", error)) {
+        console.result("Файл журнала зарезервирован.");
         return;
     }
-
-    displayKC(state.kc);
-    cout << "1. Запустить цех\n2. Остановить цех\n0. Отмена\n";
-    cout << "Выбор: ";
-
-    int sub;
-    if (!(cin >> sub)) {
-        skipLine();
-        cout << "Некорректный ввод.\n";
-        return;
-    }
-    skipLine();
-
-    switch (sub) {
-        case 1:
-            if (startShop(state.kc))
-                cout << "Цех запущен. В работе: " << state.kc.workingFactories << "\n";
-            else
-                cout << "Все цехи уже в работе.\n";
-            break;
-        case 2:
-            if (stopShop(state.kc))
-                cout << "Цех остановлен. В работе: " << state.kc.workingFactories << "\n";
-            else
-                cout << "Все цехи уже остановлены.\n";
-            break;
-        case 0: break;
-        default: cout << "Нет такого пункта.\n"; break;
+    if (saving) {
+        console.result(pipeline.save(filename) ? "Данные сохранены." : "Ошибка сохранения.");
+    } else {
+        console.result(pipeline.load(filename) ? "Данные загружены." : "Ошибка загрузки.");
     }
 }
-int main() {
-    AppState state;
-    const string fileName = "pipeline_data.txt";
 
-    bool running = true;
-
-    while (running) {
-        displayMenu();
-
-        int choice;
-        if (!(cin >> choice) || cin.peek() != '\n') {
-            cout << "Некорректный ввод.\n";
-            skipLine();
+void run(Console& console) {
+    Pipeline pipeline;
+    while (true) {
+        cout << "\n1. Добавить трубу       2. Добавить КС\n"
+                "3. Просмотреть всё      4. Редактировать или удалить трубу по ID\n"
+                "5. Редактировать КС     6. Сохранить\n"
+                "7. Загрузить            8. Найти и пакетно обработать трубы\n"
+                "9. Найти КС             0. Выход\n";
+        int action = console.number("Выберите действие: ", 0, 9);
+        if ((action == 1 || action == 2) && pipeline.nextId == numeric_limits<Id>::max()) {
+            console.result("Свободные ID закончились.");
             continue;
         }
-        skipLine();
 
-        switch (choice) {
-            case 0:
-                cout << "Выход.\n";
-                running = false;
-                break;
-            case 1: handleAddPipe(state); break;
-            case 2: handleAddKC(state); break;
-            case 3: handleView(state); break;
-            case 4: handleEditPipe(state); break;
-            case 5: handleEditKC(state); break;
-            case 6: saveAll(state, fileName); break;
-            case 7: loadAll(state, fileName); break;
-            default: cout << "Нет такого пункта.\n"; break;
+        switch (action) {
+        case 0:
+            return;
+        case 1: {
+            Pipe pipe = Pipe::read(console);
+            Id id = pipeline.nextId++;
+            pipeline.pipes.emplace(id, pipe);
+            console.result("Добавлена труба #" + to_string(id));
+            break;
+        }
+        case 2: {
+            Station station = Station::read(console);
+            Id id = pipeline.nextId++;
+            pipeline.stations.emplace(id, station);
+            console.result("Добавлена КС #" + to_string(id));
+            break;
+        }
+        case 3:
+            cout << "Трубы\n";
+            showMatches(pipeline.pipes, [](const Pipe&) { return true; });
+            cout << "КС\n";
+            showMatches(pipeline.stations, [](const Station&) { return true; });
+            break;
+        case 4: {
+            if (showMatches(pipeline.pipes, [](const Pipe&) { return true; }).empty()) break;
+            Id id = console.number("ID трубы (0 — отмена): ", Id{0}, numeric_limits<Id>::max());
+            if (id == 0) break;
+            if (pipeline.pipes.count(id)) editPipes(console, pipeline, {id}, false);
+            else console.result("Труба с таким ID не найдена.");
+            break;
+        }
+        case 5:
+            editStation(console, pipeline);
+            break;
+        case 6:
+        case 7:
+            transfer(console, pipeline, action == 6);
+            break;
+        case 8:
+            editPipes(console, pipeline, findPipes(console, pipeline));
+            break;
+        case 9:
+            findStations(console, pipeline);
+            break;
         }
     }
+}
 
-    return 0;
+int main() {
+    Console console;
+    if (!console.ready()) {
+        cerr << "Не удалось открыть lab2-actions.log для записи.\n";
+        return 1;
+    }
+    try {
+        console.log("Начало сеанса");
+        try {
+            run(console);
+        } catch (const EndOfInput&) {
+            cout << '\n';
+        }
+        console.log("Конец сеанса");
+    } catch (const ios_base::failure& error) {
+        cerr << error.what() << '\n';
+        return 1;
+    }
 }
